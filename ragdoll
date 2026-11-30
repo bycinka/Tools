@@ -178,7 +178,7 @@ local function ActivateMines()
     local mines = minefield and minefield:FindFirstChild("Mines")
     if not mines then return end
     for _, v in ipairs(mines:GetDescendants()) do
-        if v:IsA("BasePart") then
+        if v:IsA("BasePart") and v:FindFirstChildOfClass("TouchTransmitter") then
             pcall(function()
                 firetouchinterest(hrp, v, 0)
                 firetouchinterest(hrp, v, 1)
