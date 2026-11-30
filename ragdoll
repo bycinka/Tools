@@ -174,15 +174,10 @@ end
 local function ActivateMines()
     local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
-    local minefield = workspace:FindFirstChild("Minefield")
-    local mines = minefield and minefield:FindFirstChild("Mines")
-    if not mines then return end
-    for _, v in ipairs(mines:GetDescendants()) do
+    for _, v in ipairs(workspace.Minefield.Mines:GetDescendants()) do
         if v:IsA("BasePart") and v:FindFirstChildOfClass("TouchTransmitter") then
-            pcall(function()
-                firetouchinterest(hrp, v, 0)
-                firetouchinterest(hrp, v, 1)
-            end)
+            firetouchinterest(hrp, v, 0)
+            firetouchinterest(hrp, v, 1)
         end
     end
 end
