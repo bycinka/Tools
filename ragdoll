@@ -174,8 +174,7 @@ end
 local function ActivateMines()
     local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
-    local minefield = workspace:FindFirstChild("Minefield")
-    local mines = minefield and minefield:FindFirstChild("Mines")
+    local mines = workspace:FindFirstChild("Mines")
     if not mines then return end
     for _, v in ipairs(mines:GetDescendants()) do
         if v:IsA("BasePart") then
