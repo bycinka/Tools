@@ -25,7 +25,8 @@ local Settings = {
         NotifyDelay = false,
         NotifyPhysics = false,
         DevConsoleUnblock = true,
-        DisableToolToggleLimit = true
+        DisableToolToggleLimit = true,
+        AutoPickupUse = true
     }
 }
 
@@ -70,6 +71,7 @@ local MonkeySelfConns, MonkeySelfSoundConns, MonkeyAllConns, MonkeyAllWatches = 
 local AllToggles = {}
 local AllHooks = {}
 local CoilSpeedCleanup = nil
+local AutoPickupConn = nil
 
 local function TrackToggle(toggle)
     if toggle then
@@ -116,6 +118,10 @@ local function DisableAll()
     if getgenv().PunchDelayHandle then
         pcall(function() task.cancel(getgenv().PunchDelayHandle) end)
         getgenv().PunchDelayHandle = nil
+    end
+    if AutoPickupConn then
+        pcall(function() AutoPickupConn:Disconnect() end)
+        AutoPickupConn = nil
     end
 end
 
@@ -531,6 +537,41 @@ end
 
 local function StopAutoUse(toolName) AutoUseLoops[toolName] = nil end
 
+local function PickupAndStow(child)
+    local char = LP.Character
+    local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+    if not humanoid then return end
+
+    if not child:IsA("BackpackItem") then return end
+    if not child:FindFirstChild("Handle") then return end
+
+    humanoid:EquipTool(child)
+    humanoid:UnequipTools()
+end
+
+local function StartAutoPickup()
+    if AutoPickupConn then return end
+
+    local function tryPickup(child)
+        if child:IsA("BackpackItem") and child:FindFirstChild("Handle") then
+            PickupAndStow(child)
+        end
+    end
+
+    for _, child in ipairs(workspace:GetChildren()) do
+        tryPickup(child)
+    end
+
+    AutoPickupConn = workspace.ChildAdded:Connect(tryPickup)
+end
+
+local function StopAutoPickup()
+    if AutoPickupConn then
+        AutoPickupConn:Disconnect()
+        AutoPickupConn = nil
+    end
+end
+
 local AFKHooked = false
 
 local function ApplyAFKBlock(state)
@@ -838,6 +879,19 @@ Tabs.Tools:AddButton({
         end
     end
 })
+
+local AutoPickupToggle = TrackToggle(Tabs.Tools:AddToggle("AutoPickupUse", {
+    Title = "Auto Pickup & Stow",
+    Description = "Подбирать предметы из workspace и сразу снимать через UnequipTools",
+    Default = Settings.DefaultToggles.AutoPickupUse,
+    Callback = function(v)
+        if v then
+            StartAutoPickup()
+        else
+            StopAutoPickup()
+        end
+    end
+}))
 
 local function BuildToolsTab()
     local backpack = LP:WaitForChild("Backpack")
@@ -1417,6 +1471,10 @@ RedeemRespawnHook = TrackHook(LP.CharacterAdded:Connect(function()
 end))
 
 BuildToolsTab()
+
+if Options.AutoPickupUse and Options.AutoPickupUse.Value then
+    StartAutoPickup()
+end
 
 Tabs.Binds:AddToggle("ScriptNotify", {Title = "Notify ragdoll", Description = "Показывать уведомление при нажатии клавиши", Default = Settings.DefaultToggles.NotifyRagdoll})
 local ScriptBind = Tabs.Binds:AddKeybind("ScriptBind", {
