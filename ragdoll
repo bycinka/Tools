@@ -550,9 +550,7 @@ local function PickupAndStow(child)
 
     humanoid:EquipTool(child)
     task.wait()
-    if child.Parent == char then
-        child.Parent = backpack
-    end
+    child.Parent = backpack
 end
 
 local function StartAutoPickup()
