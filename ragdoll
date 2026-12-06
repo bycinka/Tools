@@ -24,7 +24,8 @@ local Settings = {
         NotifyFall = false,
         NotifyDelay = false,
         NotifyPhysics = false,
-        DevConsoleUnblock = true
+        DevConsoleUnblock = true,
+        DisableToolToggleLimit = true
     }
 }
 
@@ -174,11 +175,10 @@ end
 local function ActivateMines()
     local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
-
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj.Name == "Hitbox" and obj:IsA("BasePart") and obj:FindFirstChildOfClass("TouchTransmitter") then
-            firetouchinterest(hrp, obj, 0)
-            firetouchinterest(hrp, obj, 1)
+    for _, v in ipairs(workspace:GetDescendants()) do
+        if v.Name == "Hitbox" and v:IsA("BasePart") and v:FindFirstChildOfClass("TouchTransmitter") then
+            firetouchinterest(hrp, v, 0)
+            firetouchinterest(hrp, v, 1)
         end
     end
 end
@@ -206,6 +206,17 @@ local function ApplyDevConsoleUnblock(state)
             end
         end
     end
+end
+
+local function ApplyToolToggleLimitDisable(state)
+    local ps = LP:FindFirstChild("PlayerScripts")
+    if not ps then return end
+    local actor = ps:FindFirstChild("Actor")
+    if not actor then return end
+    local actorScript = actor:FindFirstChild("Actor")
+    if not actorScript then return end
+    if not actorScript:IsA("LocalScript") then return end
+    actorScript.Disabled = state
 end
 
 local function ApplyRagdollRemote(state)
@@ -1209,6 +1220,13 @@ local _DevConsoleToggle = TrackToggle(Tabs.Misc:AddToggle("DevConsoleToggle", {
     Callback = function(v) ApplyDevConsoleUnblock(v) end
 }))
 
+local _ToolToggleLimitToggle = TrackToggle(Tabs.Misc:AddToggle("ToolToggleLimitToggle", {
+    Title = "Disable Tool Toggle Limit",
+    Description = "Отключить античит на частое переключение инструментов",
+    Default = Settings.DefaultToggles.DisableToolToggleLimit,
+    Callback = function(v) ApplyToolToggleLimitDisable(v) end
+}))
+
 local function DetachPunchHook()
     if getgenv().PunchSpeedConn then
         pcall(function() getgenv().PunchSpeedConn:Disconnect() end)
@@ -1352,31 +1370,31 @@ local function DeactivateBoombox()
 end
 
 BoomboxToggle = TrackToggle(Tabs.Redeem:AddToggle("BoomboxRedeem", {
-    Title = "Redeem boombox", Description = 'Получить "boombox"', Default = false,
+    Title = "Redeem boombox", Description = 'Получить "boombox"', Default = true,
     Callback = function(v) if v then ActivateBoombox() else DeactivateBoombox() end end
 }))
 RedeemItems[1].toggle = BoomboxToggle
 
 RedeemQuackToggle = TrackToggle(Tabs.Redeem:AddToggle("RedeemQuackToggle", {
-    Title = "Redeem quack", Description = 'Получить "quack"', Default = false,
+    Title = "Redeem quack", Description = 'Получить "quack"', Default = true,
     Callback = function(v) if v then ApplyRedeem("quack") end end
 }))
 RedeemItems[2].toggle = RedeemQuackToggle
 
 RedeemLabubuToggle = TrackToggle(Tabs.Redeem:AddToggle("RedeemLabubuToggle", {
-    Title = "Redeem labubu", Description = 'Получить "labubu"', Default = false,
+    Title = "Redeem labubu", Description = 'Получить "labubu"', Default = true,
     Callback = function(v) if v then ApplyRedeem("labubu") end end
 }))
 RedeemItems[3].toggle = RedeemLabubuToggle
 
 RedeemSignToggle = TrackToggle(Tabs.Redeem:AddToggle("RedeemSignToggle", {
-    Title = "Redeem sign", Description = 'Получить "sign"', Default = false,
+    Title = "Redeem sign", Description = 'Получить "sign"', Default = true,
     Callback = function(v) if v then ApplyRedeem("sign") end end
 }))
 RedeemItems[4].toggle = RedeemSignToggle
 
 RedeemBcjdoansToggle = TrackToggle(Tabs.Redeem:AddToggle("RedeemBcjdoansToggle", {
-    Title = "Redeem bcjdoans", Description = 'Получить "bcjdoans"', Default = false,
+    Title = "Redeem bcjdoans", Description = 'Получить "bcjdoans"', Default = true,
     Callback = function(v) if v then ApplyRedeem("bcjdoans") end end
 }))
 RedeemItems[5].toggle = RedeemBcjdoansToggle
@@ -1475,6 +1493,7 @@ ApplyRagdollRemote(Options.RagdollRemote.Value)
 ApplyRagdollFall(Options.RagdollFall.Value)
 ApplyRagdollDelay(Options.RagdollDelay.Value)
 ApplyDevConsoleUnblock(Options.DevConsoleToggle.Value)
+ApplyToolToggleLimitDisable(Options.ToolToggleLimitToggle.Value)
 
 Window.Root.Destroying:Connect(function()
     task.spawn(DisableAll)
