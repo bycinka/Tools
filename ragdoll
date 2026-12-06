@@ -881,8 +881,8 @@ Tabs.Tools:AddButton({
 })
 
 local AutoPickupToggle = TrackToggle(Tabs.Tools:AddToggle("AutoPickupUse", {
-    Title = "Auto Pickup & Stow",
-    Description = "Подбирать предметы из workspace и сразу снимать через UnequipTools",
+    Title = "Auto Pickup",
+    Description = "",
     Default = Settings.DefaultToggles.AutoPickupUse,
     Callback = function(v)
         if v then
