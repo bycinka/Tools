@@ -545,9 +545,14 @@ local function PickupAndStow(child)
     if not child:IsA("BackpackItem") then return end
     if not child:FindFirstChild("Handle") then return end
 
+    local backpack = LP:FindFirstChildOfClass("Backpack")
+    if not backpack then return end
+
     humanoid:EquipTool(child)
     task.wait()
-    humanoid:UnequipTools()
+    if child.Parent == char then
+        child.Parent = backpack
+    end
 end
 
 local function StartAutoPickup()
