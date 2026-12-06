@@ -882,7 +882,6 @@ Tabs.Tools:AddButton({
 
 local AutoPickupToggle = TrackToggle(Tabs.Tools:AddToggle("AutoPickupUse", {
     Title = "Auto Pickup",
-    Description = "",
     Default = Settings.DefaultToggles.AutoPickupUse,
     Callback = function(v)
         if v then
