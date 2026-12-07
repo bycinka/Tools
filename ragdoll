@@ -25,7 +25,8 @@ local Settings = {
         NotifyDelay = false,
         NotifyPhysics = false,
         DevConsoleUnblock = true,
-        DisableToolToggleLimit = true
+        DisableToolToggleLimit = true,
+        BuddyMode = false
     }
 }
 
@@ -143,6 +144,47 @@ local function ApplyRagdollToggle(state)
         pcall(function()
             if state then c:Disable() else c:Enable() end
         end)
+    end
+end
+
+local BuddyModeActive = false
+local BuddyHookInstalled = false
+local BuddyOrigSetRagdolled = nil
+
+local function ApplyBuddyMode(state)
+    BuddyModeActive = state
+    if state and not BuddyHookInstalled then
+        local Events = RS:FindFirstChild("Events")
+        local RagdollState = Events and Events:FindFirstChild("RagdollState")
+        if not RagdollState then return end
+
+        local Modules = RS:FindFirstChild("Modules")
+        local RagdollModule = Modules and Modules:FindFirstChild("Ragdoll")
+        if RagdollModule then
+            local ok, mod = pcall(require, RagdollModule)
+            if ok and type(mod) == "table" and type(mod.SetRagdolled) == "function" then
+                BuddyOrigSetRagdolled = mod.SetRagdolled
+                pcall(function()
+                    mod.SetRagdolled = function(char, motors, st)
+                        if BuddyModeActive and st == true then return end
+                        return BuddyOrigSetRagdolled(char, motors, st)
+                    end
+                end)
+            end
+        end
+
+        local mt = getrawmetatable(game)
+        if type(mt) ~= "table" then return end
+        local old = mt.__namecall
+        setreadonly(mt, false)
+        mt.__namecall = newcclosure(function(self, ...)
+            if BuddyModeActive and self == RagdollState and getnamecallmethod() == "FireServer" then
+                return
+            end
+            return old(self, ...)
+        end)
+        setreadonly(mt, true)
+        BuddyHookInstalled = true
     end
 end
 
@@ -652,6 +694,13 @@ for _, def in ipairs(ragdollDefs) do
     })
 end
 
+Tabs.Ragdoll:AddToggle("BuddyMode", {
+    Title = "Buddy Mode",
+    Description = "Отключает физику рагдола",
+    Default = Settings.DefaultToggles.BuddyMode,
+    Callback = function(v) ApplyBuddyMode(v) end
+})
+
 Tabs.Ragdoll:AddButton({Title = "Ragdoll state true", Description = "Отправить RagdollState: true", Callback = function() FireRagdollState(true) end})
 Tabs.Ragdoll:AddButton({Title = "Ragdoll state false", Description = "Отправить RagdollState: false", Callback = function() FireRagdollState(false) end})
 
@@ -1154,6 +1203,7 @@ ApplyRagdollToggle(ragdollToggles.RagdollToggle.Value)
 ApplyRagdollRemote(ragdollToggles.RagdollRemote.Value)
 ApplyRagdollFall(ragdollToggles.RagdollFall.Value)
 ApplyRagdollDelay(ragdollToggles.RagdollDelay.Value)
+ApplyBuddyMode(Options.BuddyMode.Value)
 ApplyDevConsoleUnblock(Options.DevConsoleToggle.Value)
 ApplyToolToggleLimitDisable(Options.ToolToggleLimitToggle.Value)
 
