@@ -124,22 +124,6 @@ local function GetCurrentFpsCap()
     return ""
 end
 
-local function FreezeCharacter()
-    local char = LP.Character
-    if not char then return end
-    for _, x in next, char:GetDescendants() do
-        if x:IsA("BasePart") and not x.Anchored then x.Anchored = true end
-    end
-end
-
-local function UnfreezeCharacter()
-    local char = LP.Character
-    if not char then return end
-    for _, x in next, char:GetDescendants() do
-        if x:IsA("BasePart") and x.Anchored then x.Anchored = false end
-    end
-end
-
 local function ActivateMines()
     local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
