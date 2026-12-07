@@ -25,8 +25,7 @@ local Settings = {
         NotifyDelay = false,
         NotifyPhysics = false,
         DevConsoleUnblock = true,
-        DisableToolToggleLimit = true,
-        AutoPickupUse = true
+        DisableToolToggleLimit = true
     }
 }
 
@@ -63,75 +62,38 @@ local LP = Players.LocalPlayer
 local RS = game:GetService("ReplicatedStorage")
 local UIS = game:GetService("UserInputService")
 
-local AutoUseToggles, AutoUseLoops, RagdollRespawnHooks = {}, {}, {}
-local RedeemRespawnHook, DuckSelfConnection
-local DuckSelfConns, DuckAllConns, DuckAllWatches = {}, {}, {}
-local MonkeySelfConns, MonkeySelfSoundConns, MonkeyAllConns, MonkeyAllWatches = {}, {}, {}, {}
-
-local AllToggles = {}
-local AllHooks = {}
+local AutoUseToggles, AutoUseLoops = {}, {}
+local DuckSelfConnection, DuckSelfConns = nil, {}
+local DuckAllConns, DuckAllWatches = {}, {}
+local MonkeySelfConns, MonkeySelfSoundConns = {}, {}
+local MonkeyAllConns, MonkeyAllWatches = {}, {}
 local CoilSpeedCleanup = nil
-local AutoPickupConn = nil
-
-local function TrackToggle(toggle)
-    if toggle then
-        table.insert(AllToggles, toggle)
-    end
-    return toggle
-end
-
-local function TrackHook(conn)
-    if conn then
-        table.insert(AllHooks, conn)
-    end
-    return conn
-end
 
 local function DisableAll()
-    for _, t in ipairs(AllToggles) do
+    for _, t in pairs(Options) do
         pcall(function()
-            if t and t.Value then t:SetValue(false) end
+            if t and t.Value ~= nil and t.SetValue then t:SetValue(false) end
         end)
-    end
-    for _, c in ipairs(AllHooks) do
-        pcall(function() c:Disconnect() end)
     end
     for _, t in pairs(AutoUseToggles) do
         pcall(function() if t.Value then t:SetValue(false) end end)
     end
-    if RedeemRespawnHook then
-        pcall(function() RedeemRespawnHook:Disconnect() end)
-        RedeemRespawnHook = nil
-    end
+    if DuckSelfConnection then DuckSelfConnection:Disconnect() end
+    for _, c in ipairs(DuckSelfConns) do pcall(function() c:Disconnect() end) end
+    for _, c in pairs(DuckAllConns) do pcall(function() c:Disconnect() end) end
+    for _, cs in pairs(DuckAllWatches) do for _, c in ipairs(cs) do pcall(function() c:Disconnect() end) end end
+    for _, c in pairs(MonkeySelfSoundConns) do pcall(function() c:Disconnect() end) end
+    for _, c in ipairs(MonkeySelfConns) do pcall(function() c:Disconnect() end) end
+    for _, cs in pairs(MonkeyAllConns) do for _, c in ipairs(cs) do pcall(function() c:Disconnect() end) end end
+    for _, cs in pairs(MonkeyAllWatches) do for _, c in ipairs(cs) do pcall(function() c:Disconnect() end) end end
+    if CoilSpeedCleanup then pcall(CoilSpeedCleanup) CoilSpeedCleanup = nil end
+    if getgenv().PunchSpeedConn then getgenv().PunchSpeedConn:Disconnect() getgenv().PunchSpeedConn = nil end
+    if getgenv().PunchDelayHandle then task.cancel(getgenv().PunchDelayHandle) getgenv().PunchDelayHandle = nil end
     getgenv().CoilSpeedEnabled = false
-    if CoilSpeedCleanup then
-        pcall(CoilSpeedCleanup)
-        CoilSpeedCleanup = nil
-    end
     getgenv().DuckAllActive = false
     getgenv().MonkeyAllActive = false
     getgenv().PunchReturn = false
-    if getgenv().PunchSpeedConn then
-        pcall(function() getgenv().PunchSpeedConn:Disconnect() end)
-        getgenv().PunchSpeedConn = nil
-    end
-    if getgenv().PunchDelayHandle then
-        pcall(function() task.cancel(getgenv().PunchDelayHandle) end)
-        getgenv().PunchDelayHandle = nil
-    end
-    if AutoPickupConn then
-        pcall(function() AutoPickupConn:Disconnect() end)
-        AutoPickupConn = nil
-    end
 end
-
-local RedeemItems = {
-    { item = "boombox", toggle = nil },
-    { item = "quack", toggle = nil },
-    { item = "labubu", toggle = nil },
-    { item = "sign", toggle = nil },
-    { item = "bcjdoans", toggle = nil },
-}
 
 local Faces = require(RS:WaitForChild("Faces"))
 local Heads = require(RS:WaitForChild("Heads"))
@@ -148,7 +110,7 @@ end
 local CurrentFace, CurrentMesh, _IsHeadless, IsBusy
 
 local function FireAppearance(mesh, face, headless, reset)
-    if IsBusy == true then return end
+    if IsBusy then return end
     IsBusy = true
     ApplyAppearance:FireServer(mesh, face, headless, reset)
     task.delay(0.5, function() IsBusy = false end)
@@ -190,14 +152,13 @@ local function ActivateMines()
 end
 
 local function ApplyRagdollToggle(state)
-    local f = workspace:FindFirstChild(LP.Name)
-    for _, c in ipairs(f and f:GetChildren() or {}) do
-        if c:IsA("LocalScript") then
-            local ok, code = pcall(decompile, c)
-            if ok and code and code:find("LocalRagdollEvent") and code:find("RagdollState") and code:find("FreeCoins") then
-                c.Disabled = state
-            end
-        end
+    local Events = RS:FindFirstChild("Events")
+    local RagdollState = Events and Events:FindFirstChild("RagdollState")
+    if not RagdollState then return end
+    for _, c in ipairs(getconnections(RagdollState.OnClientEvent)) do
+        pcall(function()
+            if state then c:Disable() else c:Enable() end
+        end)
     end
 end
 
@@ -220,8 +181,7 @@ local function ApplyToolToggleLimitDisable(state)
     local actor = ps:FindFirstChild("Actor")
     if not actor then return end
     local actorScript = actor:FindFirstChild("Actor")
-    if not actorScript then return end
-    if not actorScript:IsA("LocalScript") then return end
+    if not actorScript or not actorScript:IsA("LocalScript") then return end
     actorScript.Disabled = state
 end
 
@@ -233,36 +193,22 @@ local function ApplyRagdollRemote(state)
     end
 end
 
-local function ApplyRagdollFall(state)
-    LP.Gamepasses["No Ragdoll upon Impact"].Value = state
-end
-
-local function ApplyRagdollDelay(state)
-    LP.Gamepasses["No Ragdoll Delay"].Value = state
-end
+local function ApplyRagdollFall(state) LP.Gamepasses["No Ragdoll upon Impact"].Value = state end
+local function ApplyRagdollDelay(state) LP.Gamepasses["No Ragdoll Delay"].Value = state end
 
 local function ApplyFakePush()
     local tool = Instance.new("Tool")
     tool.RequiresHandle = false
     tool.Name = "fakepush"
     tool.Parent = LP.Backpack
-
     local char = LP.Character or LP.CharacterAdded:Wait()
     local humanoid = char:WaitForChild("Humanoid")
     local animator = humanoid:FindFirstChildOfClass("Animator") or Instance.new("Animator", humanoid)
-
-    local a1 = Instance.new("Animation")
-    a1.AnimationId = "rbxassetid://18550756434"
-    local a2 = Instance.new("Animation")
-    a2.AnimationId = "rbxassetid://185507607670"
-
+    local a1 = Instance.new("Animation") a1.AnimationId = "rbxassetid://18550756434"
+    local a2 = Instance.new("Animation") a2.AnimationId = "rbxassetid://185507607670"
     local t1 = animator:LoadAnimation(a1)
     local t2 = animator:LoadAnimation(a2)
-
-    tool.Activated:Connect(function()
-        t1:Play()
-        t2:Play()
-    end)
+    tool.Activated:Connect(function() t1:Play() t2:Play() end)
 end
 
 local function ApplySpeedControl(isCoilTool)
@@ -273,32 +219,11 @@ local function ApplySpeedControl(isCoilTool)
         tool.Name = "SpeedTool"
         tool.Parent = LP.Backpack
     end
-
-    local MIN_SPEED = 1
-    local STEP = 0.5
-    local TICK = 0.1
-
-    local state = {
-        speed = 16,
-        maxSpeed = 16,
-        baseSpeed = 16,
-        savedSpeed = nil,
-        eHeld = false,
-        qHeld = false,
-        applyingSelf = false,
-    }
-
+    local MIN_SPEED, STEP, TICK = 1, 0.5, 0.1
+    local state = { speed = 16, maxSpeed = 16, baseSpeed = 16, savedSpeed = nil, eHeld = false, qHeld = false, applyingSelf = false }
     local loops = { E = nil, Q = nil }
-    local conns = {}
-    local humanoidConn = nil
-    local charConn = nil
-    local currentCoil = nil
-
-    local function getHumanoid()
-        local char = LP.Character
-        return char and char:FindFirstChildOfClass("Humanoid")
-    end
-
+    local conns, humanoidConn, charConn, currentCoil = {}, nil, nil, nil
+    local function getHumanoid() local c = LP.Character return c and c:FindFirstChildOfClass("Humanoid") end
     local function writeSpeed(v)
         local h = getHumanoid()
         if not h then return end
@@ -306,41 +231,21 @@ local function ApplySpeedControl(isCoilTool)
         h.WalkSpeed = v
         state.applyingSelf = false
     end
-
-    local function applyCurrentSpeed()
-        writeSpeed(state.speed)
-    end
-
-    local function clampAndSet(v)
-        state.speed = math.clamp(v, MIN_SPEED, state.maxSpeed)
-        applyCurrentSpeed()
-    end
-
+    local function applyCurrentSpeed() writeSpeed(state.speed) end
+    local function clampAndSet(v) state.speed = math.clamp(v, MIN_SPEED, state.maxSpeed) applyCurrentSpeed() end
     local function findCoil(char)
         if not char then return nil end
         for _, t in ipairs(char:GetChildren()) do
-            if t:IsA("Tool") and string.find(string.lower(t.Name), "coil") then
-                return t
-            end
+            if t:IsA("Tool") and string.find(string.lower(t.Name), "coil") then return t end
         end
         return nil
     end
-
-    local function hasCoil()
-        return findCoil(LP.Character) ~= nil
-    end
-
+    local function hasCoil() return findCoil(LP.Character) ~= nil end
     local function isActive()
-        if isCoilTool then
-            return getgenv().CoilSpeedEnabled == true and hasCoil()
-        end
+        if isCoilTool then return getgenv().CoilSpeedEnabled == true and hasCoil() end
         return tool and tool.Parent == LP.Character
     end
-
-    local function manualControlActive()
-        return state.eHeld or state.qHeld or state.savedSpeed ~= nil
-    end
-
+    local function manualControlActive() return state.eHeld or state.qHeld or state.savedSpeed ~= nil end
     local function startLoop(key)
         if loops[key] then return end
         loops[key] = task.spawn(function()
@@ -351,32 +256,21 @@ local function ApplySpeedControl(isCoilTool)
             loops[key] = nil
         end)
     end
-
     local function stopLoop(key)
         if key == "E" then state.eHeld = false else state.qHeld = false end
         loops[key] = nil
     end
-
     local function onWalkSpeedChanged()
         if state.applyingSelf then return end
         local h = getHumanoid()
         if not h then return end
         local current = h.WalkSpeed
-
-        if current > state.maxSpeed then
-            state.maxSpeed = current
-        end
-
+        if current > state.maxSpeed then state.maxSpeed = current end
         if manualControlActive() then return end
-
         state.speed = math.clamp(current, MIN_SPEED, state.maxSpeed)
     end
-
     local function hookHumanoid(humanoid)
-        if humanoidConn then
-            pcall(function() humanoidConn:Disconnect() end)
-            humanoidConn = nil
-        end
+        if humanoidConn then humanoidConn:Disconnect() humanoidConn = nil end
         if not humanoid then return end
         state.baseSpeed = humanoid.WalkSpeed
         state.maxSpeed = state.baseSpeed
@@ -386,7 +280,6 @@ local function ApplySpeedControl(isCoilTool)
         state.qHeld = false
         humanoidConn = humanoid:GetPropertyChangedSignal("WalkSpeed"):Connect(onWalkSpeedChanged)
     end
-
     local function resetToBase()
         state.speed = state.baseSpeed
         state.maxSpeed = state.baseSpeed
@@ -395,20 +288,12 @@ local function ApplySpeedControl(isCoilTool)
         state.qHeld = false
         writeSpeed(state.baseSpeed)
     end
-
     local function onChildAdded(child)
-        if child:IsA("Tool") and string.find(string.lower(child.Name), "coil") then
-            currentCoil = child
-        end
+        if child:IsA("Tool") and string.find(string.lower(child.Name), "coil") then currentCoil = child end
     end
-
     local function onChildRemoved(child)
-        if child == currentCoil then
-            currentCoil = nil
-            resetToBase()
-        end
+        if child == currentCoil then currentCoil = nil resetToBase() end
     end
-
     local function watchCharacter(char)
         if not char then return end
         table.insert(conns, char.ChildAdded:Connect(onChildAdded))
@@ -416,96 +301,52 @@ local function ApplySpeedControl(isCoilTool)
         local humanoid = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5)
         hookHumanoid(humanoid)
         local existing = findCoil(char)
-        if existing then
-            currentCoil = existing
-        end
+        if existing then currentCoil = existing end
     end
-
     local function onInputBegan(input, processed)
         if processed or not isActive() then return end
-
         if input.KeyCode == Enum.KeyCode.E then
-            if not state.eHeld then
-                state.eHeld = true
-                clampAndSet(state.speed + STEP)
-                startLoop("E")
-            end
+            if not state.eHeld then state.eHeld = true clampAndSet(state.speed + STEP) startLoop("E") end
         elseif input.KeyCode == Enum.KeyCode.Q then
-            if not state.qHeld then
-                state.qHeld = true
-                clampAndSet(state.speed - STEP)
-                startLoop("Q")
-            end
+            if not state.qHeld then state.qHeld = true clampAndSet(state.speed - STEP) startLoop("Q") end
         elseif input.KeyCode == Enum.KeyCode.LeftControl or input.KeyCode == Enum.KeyCode.RightControl then
-            if state.savedSpeed == nil then
-                state.savedSpeed = state.speed
-                clampAndSet(state.speed * 0.2)
-            end
+            if state.savedSpeed == nil then state.savedSpeed = state.speed clampAndSet(state.speed * 0.2) end
         end
     end
-
     local function onInputEnded(input)
-        if input.KeyCode == Enum.KeyCode.E then
-            stopLoop("E")
-        elseif input.KeyCode == Enum.KeyCode.Q then
-            stopLoop("Q")
+        if input.KeyCode == Enum.KeyCode.E then stopLoop("E")
+        elseif input.KeyCode == Enum.KeyCode.Q then stopLoop("Q")
         elseif input.KeyCode == Enum.KeyCode.LeftControl or input.KeyCode == Enum.KeyCode.RightControl then
-            if state.savedSpeed ~= nil then
-                state.speed = state.savedSpeed
-                state.savedSpeed = nil
-                applyCurrentSpeed()
-            end
+            if state.savedSpeed ~= nil then state.speed = state.savedSpeed state.savedSpeed = nil applyCurrentSpeed() end
         end
     end
-
     table.insert(conns, UIS.InputBegan:Connect(onInputBegan))
     table.insert(conns, UIS.InputEnded:Connect(onInputEnded))
-
     charConn = LP.CharacterAdded:Connect(function(char)
         local humanoid = char:WaitForChild("Humanoid", 5)
         if not humanoid then return end
         task.wait(TICK)
         watchCharacter(char)
     end)
-
-    if LP.Character then
-        task.defer(function() watchCharacter(LP.Character) end)
-    end
-
+    if LP.Character then task.defer(function() watchCharacter(LP.Character) end) end
     if not isCoilTool and tool then
-        tool.Equipped:Connect(function()
-            resetToBase()
-        end)
-        tool.Unequipped:Connect(function()
-            resetToBase()
-        end)
+        tool.Equipped:Connect(resetToBase)
+        tool.Unequipped:Connect(resetToBase)
         tool.Destroying:Connect(function()
-            stopLoop("E")
-            stopLoop("Q")
-            for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
-            if humanoidConn then pcall(function() humanoidConn:Disconnect() end) end
-            if charConn then pcall(function() charConn:Disconnect() end) end
+            stopLoop("E") stopLoop("Q")
+            for _, c in ipairs(conns) do c:Disconnect() end
+            if humanoidConn then humanoidConn:Disconnect() end
+            if charConn then charConn:Disconnect() end
         end)
     end
-
     local cleanup = function()
-        for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+        for _, c in ipairs(conns) do c:Disconnect() end
         conns = {}
-        if humanoidConn then
-            pcall(function() humanoidConn:Disconnect() end)
-            humanoidConn = nil
-        end
-        if charConn then
-            pcall(function() charConn:Disconnect() end)
-            charConn = nil
-        end
+        if humanoidConn then humanoidConn:Disconnect() humanoidConn = nil end
+        if charConn then charConn:Disconnect() charConn = nil end
         resetToBase()
     end
-
-    if isCoilTool then
-        return cleanup
-    end
-    return nil
+    if isCoilTool then return cleanup end
 end
 
 local function ApplyRedeem(item)
@@ -535,47 +376,6 @@ local function StartAutoUse(toolName)
     end)
 end
 
-local function StopAutoUse(toolName) AutoUseLoops[toolName] = nil end
-
-local function PickupAndStow(child)
-    local char = LP.Character
-    local humanoid = char and char:FindFirstChildOfClass("Humanoid")
-    if not humanoid then return end
-
-    if not child:IsA("BackpackItem") then return end
-    if not child:FindFirstChild("Handle") then return end
-
-    local backpack = LP:FindFirstChildOfClass("Backpack")
-    if not backpack then return end
-
-    humanoid:EquipTool(child)
-    task.wait()
-    child.Parent = backpack
-end
-
-local function StartAutoPickup()
-    if AutoPickupConn then return end
-
-    local function tryPickup(child)
-        if child:IsA("BackpackItem") and child:FindFirstChild("Handle") then
-            PickupAndStow(child)
-        end
-    end
-
-    for _, child in ipairs(workspace:GetChildren()) do
-        tryPickup(child)
-    end
-
-    AutoPickupConn = workspace.ChildAdded:Connect(tryPickup)
-end
-
-local function StopAutoPickup()
-    if AutoPickupConn then
-        AutoPickupConn:Disconnect()
-        AutoPickupConn = nil
-    end
-end
-
 local AFKHooked = false
 
 local function ApplyAFKBlock(state)
@@ -600,8 +400,8 @@ end
 
 local function FireRagdollState(value)
     local Events = RS:FindFirstChild("Events")
-    local RS_ = Events and Events:FindFirstChild("RagdollState")
-    if RS_ then RS_:FireServer(value) end
+    local rs = Events and Events:FindFirstChild("RagdollState")
+    if rs then rs:FireServer(value) end
 end
 
 local function ApplyDelayValue(value)
@@ -617,14 +417,6 @@ local function ApplyCmdrToggle(disable)
     if not CmdrClient then return end
     local ok = pcall(function() CmdrClient:SetEnabled(not disable) end)
     if not ok then pcall(function() CmdrClient.Enabled = not disable end) end
-end
-
-local function RegisterRagdollRespawnHook(name, toggle, fn)
-    if RagdollRespawnHooks[name] then RagdollRespawnHooks[name]:Disconnect() end
-    RagdollRespawnHooks[name] = LP.CharacterAdded:Connect(function()
-        task.wait(0.5)
-        if toggle and toggle.Value then fn(true) end
-    end)
 end
 
 local function FindQuack(c)
@@ -648,40 +440,33 @@ local function FindMonkeySounds(c)
     return sounds
 end
 
-local ActivateDuckSelf, DeactivateDuckSelf
-
-ActivateDuckSelf = function()
-    DeactivateDuckSelf()
-    task.spawn(function()
-        local backpack = LP:WaitForChild("Backpack")
-        local character = LP.Character or LP.CharacterAdded:Wait()
-
-        local function tryHook(c)
-            local quack = FindQuack(c)
-            if not quack then return end
-            if DuckSelfConnection then DuckSelfConnection:Disconnect() end
-            DuckSelfConnection = quack:GetPropertyChangedSignal("Playing"):Connect(function()
-                if quack.Playing then ActivateMines() end
-            end)
-        end
-
-        tryHook(character)
-        tryHook(backpack)
-        table.insert(DuckSelfConns, backpack.ChildAdded:Connect(function() tryHook(backpack) end))
-        table.insert(DuckSelfConns, LP.CharacterAdded:Connect(function(char)
-            task.wait(0.5)
-            tryHook(char)
-            table.insert(DuckSelfConns, char.ChildAdded:Connect(function() tryHook(char) end))
-        end))
-    end)
+local function ActivateDuckSelf()
+    if DuckSelfConnection then DuckSelfConnection:Disconnect() end
+    for _, c in ipairs(DuckSelfConns) do c:Disconnect() end
+    DuckSelfConns = {}
+    local backpack = LP:WaitForChild("Backpack")
+    local character = LP.Character or LP.CharacterAdded:Wait()
+    local function tryHook(c)
+        local quack = FindQuack(c)
+        if not quack then return end
+        if DuckSelfConnection then DuckSelfConnection:Disconnect() end
+        DuckSelfConnection = quack:GetPropertyChangedSignal("Playing"):Connect(function()
+            if quack.Playing then ActivateMines() end
+        end)
+    end
+    tryHook(character)
+    tryHook(backpack)
+    table.insert(DuckSelfConns, backpack.ChildAdded:Connect(function() tryHook(backpack) end))
+    table.insert(DuckSelfConns, LP.CharacterAdded:Connect(function(char)
+        task.wait(0.5)
+        tryHook(char)
+        table.insert(DuckSelfConns, char.ChildAdded:Connect(function() tryHook(char) end))
+    end))
 end
 
-DeactivateDuckSelf = function()
-    if DuckSelfConnection then
-        DuckSelfConnection:Disconnect()
-        DuckSelfConnection = nil
-    end
-    for _, c in ipairs(DuckSelfConns) do pcall(function() c:Disconnect() end) end
+local function DeactivateDuckSelf()
+    if DuckSelfConnection then DuckSelfConnection:Disconnect() DuckSelfConnection = nil end
+    for _, c in ipairs(DuckSelfConns) do c:Disconnect() end
     DuckSelfConns = {}
 end
 
@@ -701,85 +486,64 @@ local function ActivateDuckAll()
         TryHookDuckQuack(player)
         if DuckAllWatches[player] then return end
         DuckAllWatches[player] = {}
-
         local function watchContainer(c)
             if not c then return end
             table.insert(DuckAllWatches[player], c.ChildAdded:Connect(function(child)
-                if child.Name == "DuckProp" or child.Name == "Handle" or child.Name == "Quack" then
-                    TryHookDuckQuack(player)
-                end
+                if child.Name == "DuckProp" or child.Name == "Handle" or child.Name == "Quack" then TryHookDuckQuack(player) end
             end))
         end
-
         watchContainer(player:FindFirstChildOfClass("Backpack"))
         watchContainer(player.Character)
         table.insert(DuckAllWatches[player], player.ChildAdded:Connect(function(child)
-            if child:IsA("Backpack") then
-                watchContainer(child)
-                TryHookDuckQuack(player)
-            end
+            if child:IsA("Backpack") then watchContainer(child) TryHookDuckQuack(player) end
         end))
         table.insert(DuckAllWatches[player], player.CharacterAdded:Connect(function(char)
-            task.wait(0.5)
-            watchContainer(char)
-            TryHookDuckQuack(player)
+            task.wait(0.5) watchContainer(char) TryHookDuckQuack(player)
         end))
     end
-
     for _, player in ipairs(Players:GetPlayers()) do watchPlayer(player) end
     if not getgenv().DuckAllPlayerAddedHooked then
         getgenv().DuckAllPlayerAddedHooked = true
-        Players.PlayerAdded:Connect(function(player)
-            if getgenv().DuckAllActive then watchPlayer(player) end
-        end)
+        Players.PlayerAdded:Connect(function(player) if getgenv().DuckAllActive then watchPlayer(player) end end)
     end
 end
 
 local function DeactivateDuckAll()
-    for player, conn in pairs(DuckAllConns) do
-        pcall(function() conn:Disconnect() end)
-        DuckAllConns[player] = nil
-    end
-    for player, conns in pairs(DuckAllWatches) do
-        for _, conn in ipairs(conns) do pcall(function() conn:Disconnect() end) end
-        DuckAllWatches[player] = nil
-    end
+    for player, conn in pairs(DuckAllConns) do conn:Disconnect() DuckAllConns[player] = nil end
+    for player, conns in pairs(DuckAllWatches) do for _, conn in ipairs(conns) do conn:Disconnect() end DuckAllWatches[player] = nil end
 end
 
-local ActivateMonkeySelf, DeactivateMonkeySelf
-
-ActivateMonkeySelf = function()
-    DeactivateMonkeySelf()
-    task.spawn(function()
-        local backpack = LP:WaitForChild("Backpack")
-        local character = LP.Character or LP.CharacterAdded:Wait()
-
-        local function tryHook(c)
-            local sounds = FindMonkeySounds(c)
-            if #sounds == 0 then return end
-            for _, s in ipairs(sounds) do
-                if MonkeySelfSoundConns[s] then MonkeySelfSoundConns[s]:Disconnect() end
-                MonkeySelfSoundConns[s] = s:GetPropertyChangedSignal("Playing"):Connect(function()
-                    if s.Playing then ActivateMines() end
-                end)
-            end
-        end
-
-        tryHook(character)
-        tryHook(backpack)
-        table.insert(MonkeySelfConns, backpack.ChildAdded:Connect(function() tryHook(backpack) end))
-        table.insert(MonkeySelfConns, LP.CharacterAdded:Connect(function(char)
-            task.wait(0.5)
-            tryHook(char)
-            table.insert(MonkeySelfConns, char.ChildAdded:Connect(function() tryHook(char) end))
-        end))
-    end)
-end
-
-DeactivateMonkeySelf = function()
-    for _, conn in pairs(MonkeySelfSoundConns) do pcall(function() conn:Disconnect() end) end
+local function ActivateMonkeySelf()
+    for _, c in pairs(MonkeySelfSoundConns) do c:Disconnect() end
     MonkeySelfSoundConns = {}
-    for _, conn in ipairs(MonkeySelfConns) do pcall(function() conn:Disconnect() end) end
+    for _, c in ipairs(MonkeySelfConns) do c:Disconnect() end
+    MonkeySelfConns = {}
+    local backpack = LP:WaitForChild("Backpack")
+    local character = LP.Character or LP.CharacterAdded:Wait()
+    local function tryHook(c)
+        local sounds = FindMonkeySounds(c)
+        if #sounds == 0 then return end
+        for _, s in ipairs(sounds) do
+            if MonkeySelfSoundConns[s] then MonkeySelfSoundConns[s]:Disconnect() end
+            MonkeySelfSoundConns[s] = s:GetPropertyChangedSignal("Playing"):Connect(function()
+                if s.Playing then ActivateMines() end
+            end)
+        end
+    end
+    tryHook(character)
+    tryHook(backpack)
+    table.insert(MonkeySelfConns, backpack.ChildAdded:Connect(function() tryHook(backpack) end))
+    table.insert(MonkeySelfConns, LP.CharacterAdded:Connect(function(char)
+        task.wait(0.5)
+        tryHook(char)
+        table.insert(MonkeySelfConns, char.ChildAdded:Connect(function() tryHook(char) end))
+    end))
+end
+
+local function DeactivateMonkeySelf()
+    for _, conn in pairs(MonkeySelfSoundConns) do conn:Disconnect() end
+    MonkeySelfSoundConns = {}
+    for _, conn in ipairs(MonkeySelfConns) do conn:Disconnect() end
     MonkeySelfConns = {}
 end
 
@@ -803,49 +567,31 @@ local function ActivateMonkeyAll()
         TryHookMonkeySounds(player)
         if MonkeyAllWatches[player] then return end
         MonkeyAllWatches[player] = {}
-
         local function watchContainer(c)
             if not c then return end
             table.insert(MonkeyAllWatches[player], c.ChildAdded:Connect(function(child)
-                if child.Name == "Monkey" or child.Name == "Handle" or child.Name == "Sound" then
-                    TryHookMonkeySounds(player)
-                end
+                if child.Name == "Monkey" or child.Name == "Handle" or child.Name == "Sound" then TryHookMonkeySounds(player) end
             end))
         end
-
         watchContainer(player:FindFirstChildOfClass("Backpack"))
         watchContainer(player.Character)
         table.insert(MonkeyAllWatches[player], player.ChildAdded:Connect(function(child)
-            if child:IsA("Backpack") then
-                watchContainer(child)
-                TryHookMonkeySounds(player)
-            end
+            if child:IsA("Backpack") then watchContainer(child) TryHookMonkeySounds(player) end
         end))
         table.insert(MonkeyAllWatches[player], player.CharacterAdded:Connect(function(char)
-            task.wait(0.5)
-            watchContainer(char)
-            TryHookMonkeySounds(player)
+            task.wait(0.5) watchContainer(char) TryHookMonkeySounds(player)
         end))
     end
-
     for _, player in ipairs(Players:GetPlayers()) do watchPlayer(player) end
     if not getgenv().MonkeyAllPlayerAddedHooked then
         getgenv().MonkeyAllPlayerAddedHooked = true
-        Players.PlayerAdded:Connect(function(player)
-            if getgenv().MonkeyAllActive then watchPlayer(player) end
-        end)
+        Players.PlayerAdded:Connect(function(player) if getgenv().MonkeyAllActive then watchPlayer(player) end end)
     end
 end
 
 local function DeactivateMonkeyAll()
-    for player, conns in pairs(MonkeyAllConns) do
-        for _, conn in ipairs(conns) do pcall(function() conn:Disconnect() end) end
-        MonkeyAllConns[player] = nil
-    end
-    for player, conns in pairs(MonkeyAllWatches) do
-        for _, conn in ipairs(conns) do pcall(function() conn:Disconnect() end) end
-        MonkeyAllWatches[player] = nil
-    end
+    for player, conns in pairs(MonkeyAllConns) do for _, conn in ipairs(conns) do conn:Disconnect() end MonkeyAllConns[player] = nil end
+    for player, conns in pairs(MonkeyAllWatches) do for _, conn in ipairs(conns) do conn:Disconnect() end MonkeyAllWatches[player] = nil end
 end
 
 local function GiveAllTools()
@@ -884,18 +630,6 @@ Tabs.Tools:AddButton({
     end
 })
 
-local AutoPickupToggle = TrackToggle(Tabs.Tools:AddToggle("AutoPickupUse", {
-    Title = "Auto Pickup",
-    Default = Settings.DefaultToggles.AutoPickupUse,
-    Callback = function(v)
-        if v then
-            StartAutoPickup()
-        else
-            StopAutoPickup()
-        end
-    end
-}))
-
 local function BuildToolsTab()
     local backpack = LP:WaitForChild("Backpack")
     local function addTool(tool)
@@ -907,11 +641,7 @@ local function BuildToolsTab()
             Default = false,
             Callback = function(v)
                 AutoUseToggles[tool.Name] = toggle
-                if v then
-                    StartAutoUse(tool.Name)
-                else
-                    StopAutoUse(tool.Name)
-                end
+                if v then StartAutoUse(tool.Name) else AutoUseLoops[tool.Name] = nil end
             end
         })
         AutoUseToggles[tool.Name] = toggle
@@ -920,35 +650,23 @@ local function BuildToolsTab()
     backpack.ChildAdded:Connect(function(tool) task.wait(0.1) addTool(tool) end)
 end
 
-local RagdollToggle = TrackToggle(Tabs.Ragdoll:AddToggle("RagdollToggle", {
-    Title = "Ragdoll script", Description = "Переключить ragdoll скрипт", Default = false,
-    Callback = function(v)
-        if v then
-            ApplyRagdollToggle(true)
-        else
-            task.spawn(function()
-                FreezeCharacter()
-                ApplyRagdollToggle(false)
-                UnfreezeCharacter()
-            end)
-        end
-    end
-}))
+local ragdollDefs = {
+    { key = "RagdollToggle", title = "Ragdoll script", apply = ApplyRagdollToggle, bind = "RagdollScript", notify = "ScriptNotify", notifyTitle = "Ragdoll script" },
+    { key = "RagdollRemote", title = "Ragdoll remote", apply = ApplyRagdollRemote, bind = "RagdollRemote", notify = "RemoteNotify", notifyTitle = "Ragdoll remote" },
+    { key = "RagdollFall", title = "Ragdoll fall", apply = ApplyRagdollFall, bind = "RagdollFall", notify = "FallNotify", notifyTitle = "Ragdoll fall" },
+    { key = "RagdollDelay", title = "Ragdoll delay", apply = ApplyRagdollDelay, bind = "RagdollDelay", notify = "DelayNotify", notifyTitle = "Ragdoll delay" }
+}
 
-local RagdollRemote = TrackToggle(Tabs.Ragdoll:AddToggle("RagdollRemote", {
-    Title = "Ragdoll remote", Description = "Переключить ragdoll remote", Default = false,
-    Callback = function(v) ApplyRagdollRemote(v) end
-}))
-
-local RagdollFall = TrackToggle(Tabs.Ragdoll:AddToggle("RagdollFall", {
-    Title = "Ragdoll fall", Description = "Отключить ragdoll при падении", Default = false,
-    Callback = function(v) ApplyRagdollFall(v) end
-}))
-
-local RagdollDelay = TrackToggle(Tabs.Ragdoll:AddToggle("RagdollDelay", {
-    Title = "Ragdoll delay", Description = "Отключить задержку ragdoll", Default = Settings.DefaultToggles.RagdollDelay,
-    Callback = function(v) ApplyRagdollDelay(v) end
-}))
+local ragdollToggles = {}
+for _, def in ipairs(ragdollDefs) do
+    local default = def.key == "RagdollDelay" and Settings.DefaultToggles.RagdollDelay or false
+    ragdollToggles[def.key] = Tabs.Ragdoll:AddToggle(def.key, {
+        Title = def.title,
+        Description = "Переключить " .. def.title,
+        Default = default,
+        Callback = function(v) def.apply(v) end
+    })
+end
 
 Tabs.Ragdoll:AddButton({Title = "Ragdoll state true", Description = "Отправить RagdollState: true", Callback = function() FireRagdollState(true) end})
 Tabs.Ragdoll:AddButton({Title = "Ragdoll state false", Description = "Отправить RagdollState: false", Callback = function() FireRagdollState(false) end})
@@ -971,10 +689,12 @@ Tabs.Ragdoll:AddButton({
     end
 })
 
-RegisterRagdollRespawnHook("RagdollToggle", RagdollToggle, ApplyRagdollToggle)
-RegisterRagdollRespawnHook("RagdollRemote", RagdollRemote, ApplyRagdollRemote)
-RegisterRagdollRespawnHook("RagdollFall", RagdollFall, ApplyRagdollFall)
-RegisterRagdollRespawnHook("RagdollDelay", RagdollDelay, ApplyRagdollDelay)
+LP.CharacterAdded:Connect(function()
+    task.wait(0.5)
+    for _, def in ipairs(ragdollDefs) do
+        if ragdollToggles[def.key] and ragdollToggles[def.key].Value then def.apply(true) end
+    end
+end)
 
 local _Headless
 
@@ -987,7 +707,7 @@ Tabs.Heads:AddButton({
     end
 })
 
-_Headless = TrackToggle(Tabs.Heads:AddToggle("Headless", {
+_Headless = Tabs.Heads:AddToggle("Headless", {
     Title = "Headless", Default = false,
     Callback = function(v)
         if v then
@@ -999,7 +719,7 @@ _Headless = TrackToggle(Tabs.Heads:AddToggle("Headless", {
             _IsHeadless = false
         end
     end
-}))
+})
 
 LP.CharacterAdded:Connect(function()
     task.wait(0.5)
@@ -1030,10 +750,7 @@ local function SelectHead(headData, button)
         FireAppearance(nil, nil, false, true)
         return
     end
-    if headData.headless then
-        _Headless:SetValue(true)
-        return
-    end
+    if headData.headless then _Headless:SetValue(true) return end
     if not HeadMeshSet[headData.mesh] then return end
     RefreshHighlights()
     if button then button.BackgroundColor3 = Color3.fromRGB(0, 170, 255) end
@@ -1049,7 +766,6 @@ task.defer(function()
     for _, child in ipairs(container:GetChildren()) do
         if child:IsA("GuiObject") and child.LayoutOrder > lastOrder then lastOrder = child.LayoutOrder end
     end
-
     local scroll = Instance.new("ScrollingFrame")
     scroll.Name = "HeadPickerScroll"
     scroll.BackgroundTransparency = 1
@@ -1061,12 +777,10 @@ task.defer(function()
     scroll.ScrollBarThickness = 4
     scroll.LayoutOrder = lastOrder + 1
     scroll.Parent = container
-
     local layout = Instance.new("UIListLayout")
     layout.SortOrder = Enum.SortOrder.LayoutOrder
     layout.Padding = UDim.new(0, 8)
     layout.Parent = scroll
-
     local function makeLabel(text, order)
         local lbl = Instance.new("TextLabel")
         lbl.Text = text
@@ -1079,7 +793,6 @@ task.defer(function()
         lbl.LayoutOrder = order
         lbl.Parent = scroll
     end
-
     local function makeGrid(order)
         local frame = Instance.new("Frame")
         frame.BackgroundTransparency = 1
@@ -1094,7 +807,6 @@ task.defer(function()
         grid.Parent = frame
         return frame
     end
-
     local function makeBtn(imageId, parent)
         local btn = Instance.new("ImageButton")
         btn.Size = UDim2.fromOffset(70, 70)
@@ -1107,7 +819,6 @@ task.defer(function()
         corner.Parent = btn
         return btn
     end
-
     makeLabel("Faces", 1)
     local facesContainer = makeGrid(2)
     for _, faceId in ipairs(Faces) do
@@ -1115,7 +826,6 @@ task.defer(function()
         FaceButtons[faceId] = btn
         btn.Activated:Connect(function() SelectFace(faceId, btn) end)
     end
-
     makeLabel("Heads", 3)
     local headsContainer = makeGrid(4)
     for _, headData in ipairs(Heads) do
@@ -1132,8 +842,7 @@ Tabs.Misc:AddInput("FpsCap", {
 })
 
 Tabs.Misc:AddButton({
-    Title = "Sit",
-    Description = "Усадить персонажа",
+    Title = "Sit", Description = "Усадить персонажа",
     Callback = function()
         local char = LP.Character
         if not char then return end
@@ -1143,19 +852,14 @@ Tabs.Misc:AddButton({
     end
 })
 
-Tabs.Misc:AddButton({
-    Title = "Give all",
-    Description = "Выдать fakepush и SpeedTool",
-    Callback = function() GiveAllTools() end
-})
-
+Tabs.Misc:AddButton({Title = "Give all", Description = "Выдать fakepush и SpeedTool", Callback = GiveAllTools})
 Tabs.Misc:AddButton({Title = "AFK true", Description = "Отправить AFK: true", Callback = function() FireAFK(true) end})
 Tabs.Misc:AddButton({Title = "AFK false", Description = "Отправить AFK: false", Callback = function() FireAFK(false) end})
 
-local _AFKToggle = TrackToggle(Tabs.Misc:AddToggle("AFKBlock", {
+Tabs.Misc:AddToggle("AFKBlock", {
     Title = "AFK Block", Description = "Блокировать отправку AFK", Default = Settings.DefaultToggles.AFKBlock,
     Callback = function(v) ApplyAFKBlock(v) end
-}))
+})
 
 Tabs.Misc:AddButton({
     Title = "Rejoin", Description = "Перезайти с автозапуском скрипта",
@@ -1177,8 +881,8 @@ Tabs.Misc:AddButton({
     end
 })
 
-local DuckSelfToggle, DuckAllToggle
-DuckSelfToggle = TrackToggle(Tabs.Misc:AddToggle("DuckSelfToggle", {
+local DuckSelfToggle, DuckAllToggle, MonkeySelfToggle, MonkeyAllToggle
+DuckSelfToggle = Tabs.Misc:AddToggle("DuckSelfToggle", {
     Title = "Duck (self)", Description = "Активировать мины при использовании своего DuckProp", Default = Settings.DefaultToggles.DuckSelf,
     Callback = function(v)
         if v then
@@ -1188,9 +892,8 @@ DuckSelfToggle = TrackToggle(Tabs.Misc:AddToggle("DuckSelfToggle", {
             DeactivateDuckSelf()
         end
     end
-}))
-
-DuckAllToggle = TrackToggle(Tabs.Misc:AddToggle("DuckAllToggle", {
+})
+DuckAllToggle = Tabs.Misc:AddToggle("DuckAllToggle", {
     Title = "Duck (all)", Description = "Активировать мины при использовании чужого DuckProp", Default = Settings.DefaultToggles.DuckAll,
     Callback = function(v)
         if v then
@@ -1202,10 +905,8 @@ DuckAllToggle = TrackToggle(Tabs.Misc:AddToggle("DuckAllToggle", {
             DeactivateDuckAll()
         end
     end
-}))
-
-local MonkeySelfToggle, MonkeyAllToggle
-MonkeySelfToggle = TrackToggle(Tabs.Misc:AddToggle("MonkeySelfToggle", {
+})
+MonkeySelfToggle = Tabs.Misc:AddToggle("MonkeySelfToggle", {
     Title = "Monkey (self)", Description = "Активировать мины при использовании своего Monkey", Default = Settings.DefaultToggles.MonkeySelf,
     Callback = function(v)
         if v then
@@ -1215,9 +916,8 @@ MonkeySelfToggle = TrackToggle(Tabs.Misc:AddToggle("MonkeySelfToggle", {
             DeactivateMonkeySelf()
         end
     end
-}))
-
-MonkeyAllToggle = TrackToggle(Tabs.Misc:AddToggle("MonkeyAllToggle", {
+})
+MonkeyAllToggle = Tabs.Misc:AddToggle("MonkeyAllToggle", {
     Title = "Monkey (all)", Description = "Активировать мины при использовании чужого Monkey", Default = Settings.DefaultToggles.MonkeyAll,
     Callback = function(v)
         if v then
@@ -1229,14 +929,10 @@ MonkeyAllToggle = TrackToggle(Tabs.Misc:AddToggle("MonkeyAllToggle", {
             DeactivateMonkeyAll()
         end
     end
-}))
-
-Tabs.Misc:AddButton({
-    Title = "Speed tool", Description = "E — ускорить, Q — замедлить, Ctrl — временно снизить",
-    Callback = function() ApplySpeedControl(false) end
 })
 
-Tabs.Misc:AddButton({Title = "fakepush", Description = "Просто анимация", Callback = function() ApplyFakePush() end})
+Tabs.Misc:AddButton({Title = "Speed tool", Description = "E — ускорить, Q — замедлить, Ctrl — временно снизить", Callback = function() ApplySpeedControl(false) end})
+Tabs.Misc:AddButton({Title = "fakepush", Description = "Просто анимация", Callback = ApplyFakePush})
 
 Tabs.Misc:AddButton({
     Title = "AdReward Cake",
@@ -1247,12 +943,12 @@ Tabs.Misc:AddButton({
     end
 })
 
-local _CmdrToggle = TrackToggle(Tabs.Misc:AddToggle("CmdrToggle", {
+Tabs.Misc:AddToggle("CmdrToggle", {
     Title = "Disable Cmdr", Description = "Отключить командную строку (F2)", Default = Settings.DefaultToggles.CmdrDisable,
     Callback = function(v) ApplyCmdrToggle(v) end
-}))
+})
 
-local _CoilSpeedToggle = TrackToggle(Tabs.Misc:AddToggle("CoilSpeedToggle", {
+Tabs.Misc:AddToggle("CoilSpeedToggle", {
     Title = "Coil speed control",
     Description = "E — ускорить, Q — замедлить, Ctrl — временно снизить",
     Default = Settings.DefaultToggles.CoilSpeedControl,
@@ -1262,49 +958,35 @@ local _CoilSpeedToggle = TrackToggle(Tabs.Misc:AddToggle("CoilSpeedToggle", {
             CoilSpeedCleanup = ApplySpeedControl(true)
         else
             getgenv().CoilSpeedEnabled = false
-            if CoilSpeedCleanup then
-                pcall(CoilSpeedCleanup)
-                CoilSpeedCleanup = nil
-            end
+            if CoilSpeedCleanup then pcall(CoilSpeedCleanup) CoilSpeedCleanup = nil end
         end
     end
-}))
+})
 
-local _DevConsoleToggle = TrackToggle(Tabs.Misc:AddToggle("DevConsoleToggle", {
+Tabs.Misc:AddToggle("DevConsoleToggle", {
     Title = "DevConsole unblock",
     Description = "Отключить скрипт, блокирующий консоль (F9)",
     Default = Settings.DefaultToggles.DevConsoleUnblock,
     Callback = function(v) ApplyDevConsoleUnblock(v) end
-}))
+})
 
-local _ToolToggleLimitToggle = TrackToggle(Tabs.Misc:AddToggle("ToolToggleLimitToggle", {
+Tabs.Misc:AddToggle("ToolToggleLimitToggle", {
     Title = "Disable Tool Toggle Limit",
     Description = "Отключить античит на частое переключение инструментов",
     Default = Settings.DefaultToggles.DisableToolToggleLimit,
     Callback = function(v) ApplyToolToggleLimitDisable(v) end
-}))
+})
 
 local function DetachPunchHook()
-    if getgenv().PunchSpeedConn then
-        pcall(function() getgenv().PunchSpeedConn:Disconnect() end)
-        getgenv().PunchSpeedConn = nil
-    end
-    if getgenv().PunchDelayHandle then
-        pcall(function() task.cancel(getgenv().PunchDelayHandle) end)
-        getgenv().PunchDelayHandle = nil
-    end
+    if getgenv().PunchSpeedConn then getgenv().PunchSpeedConn:Disconnect() getgenv().PunchSpeedConn = nil end
+    if getgenv().PunchDelayHandle then task.cancel(getgenv().PunchDelayHandle) getgenv().PunchDelayHandle = nil end
 end
 
 local function AttachPunchHook(humanoid)
     DetachPunchHook()
-    if not humanoid then
-        humanoid = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
-    end
-    if not humanoid then return end
-    if not getgenv().PunchReturn then return end
-
+    if not humanoid then humanoid = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid") end
+    if not humanoid or not getgenv().PunchReturn then return end
     getgenv().PunchLastSpeed = humanoid.WalkSpeed
-
     getgenv().PunchSpeedConn = humanoid:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
         if not getgenv().PunchReturn then return end
         local h = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
@@ -1314,9 +996,7 @@ local function AttachPunchHook(humanoid)
             local prev = getgenv().PunchLastSpeed or 16
             local delay = getgenv().PunchDelay
             if delay and delay > 0 then
-                if getgenv().PunchDelayHandle then
-                    pcall(function() task.cancel(getgenv().PunchDelayHandle) end)
-                end
+                if getgenv().PunchDelayHandle then task.cancel(getgenv().PunchDelayHandle) end
                 getgenv().PunchDelayHandle = task.delay(delay, function()
                     if not getgenv().PunchReturn then return end
                     local hh = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
@@ -1332,33 +1012,25 @@ local function AttachPunchHook(humanoid)
     end)
 end
 
-local PunchToggle = TrackToggle(Tabs.Misc:AddToggle("PunchToggle", {
+Tabs.Misc:AddToggle("PunchToggle", {
     Title = "Punch",
     Default = Settings.DefaultToggles.Punch,
     Callback = function(v)
         getgenv().PunchReturn = v
-        if v then
-            AttachPunchHook()
-        else
-            DetachPunchHook()
-        end
+        if v then AttachPunchHook() else DetachPunchHook() end
     end
-}))
+})
 
-TrackHook(LP.CharacterAdded:Connect(function(char)
+LP.CharacterAdded:Connect(function(char)
     local humanoid = char:WaitForChild("Humanoid", 5)
     if not humanoid then return end
     task.wait(0.1)
-    if getgenv().PunchReturn then
-        AttachPunchHook(humanoid)
-    end
-end))
+    if getgenv().PunchReturn then AttachPunchHook(humanoid) end
+end)
 
 if LP.Character then
     local humanoid = LP.Character:FindFirstChildOfClass("Humanoid")
-    if humanoid and getgenv().PunchReturn then
-        task.defer(function() AttachPunchHook(humanoid) end)
-    end
+    if humanoid and getgenv().PunchReturn then task.defer(function() AttachPunchHook(humanoid) end) end
 end
 
 Tabs.Misc:AddInput("PunchDelay", {
@@ -1368,29 +1040,13 @@ Tabs.Misc:AddInput("PunchDelay", {
     Numeric = true,
     Finished = false,
     Placeholder = "0",
-    Callback = function(v)
-        local n = tonumber(v)
-        getgenv().PunchDelay = n
-    end
+    Callback = function(v) getgenv().PunchDelay = tonumber(v) end
 })
 
 Tabs.Redeem:AddInput("RedeemDelay", {
     Title = "Redeem delay", Description = "Задержка тумблеров",
     Default = tostring(Settings.RedeemDelay), Numeric = true, Finished = true,
     Callback = function(v) local n = tonumber(v) if n then RedeemDelay = n end end
-})
-
-local BoomboxToggle, RedeemQuackToggle, RedeemLabubuToggle, RedeemSignToggle, RedeemBcjdoansToggle
-
-Tabs.Redeem:AddButton({
-    Title = "Activate all", Description = "Включить все redeem тумблеры",
-    Callback = function()
-        if BoomboxToggle and not BoomboxToggle.Value then BoomboxToggle:SetValue(true) end
-        if RedeemQuackToggle and not RedeemQuackToggle.Value then RedeemQuackToggle:SetValue(true) end
-        if RedeemLabubuToggle and not RedeemLabubuToggle.Value then RedeemLabubuToggle:SetValue(true) end
-        if RedeemSignToggle and not RedeemSignToggle.Value then RedeemSignToggle:SetValue(true) end
-        if RedeemBcjdoansToggle and not RedeemBcjdoansToggle.Value then RedeemBcjdoansToggle:SetValue(true) end
-    end
 })
 
 local BoomboxConnection, BoomboxBackpackConn
@@ -1416,114 +1072,75 @@ local function ActivateBoombox()
 end
 
 local function DeactivateBoombox()
-    if BoomboxConnection then
-        BoomboxConnection:Disconnect()
-        BoomboxConnection = nil
-    end
-    if BoomboxBackpackConn then
-        BoomboxBackpackConn:Disconnect()
-        BoomboxBackpackConn = nil
-    end
+    if BoomboxConnection then BoomboxConnection:Disconnect() BoomboxConnection = nil end
+    if BoomboxBackpackConn then BoomboxBackpackConn:Disconnect() BoomboxBackpackConn = nil end
 end
 
-BoomboxToggle = TrackToggle(Tabs.Redeem:AddToggle("BoomboxRedeem", {
-    Title = "Redeem boombox", Description = 'Получить "boombox"', Default = true,
-    Callback = function(v) if v then ActivateBoombox() else DeactivateBoombox() end end
-}))
-RedeemItems[1].toggle = BoomboxToggle
+local RedeemItems = { "boombox", "quack", "labubu", "sign", "bcjdoans" }
+local redeemToggles = {}
 
-RedeemQuackToggle = TrackToggle(Tabs.Redeem:AddToggle("RedeemQuackToggle", {
-    Title = "Redeem quack", Description = 'Получить "quack"', Default = true,
-    Callback = function(v) if v then ApplyRedeem("quack") end end
-}))
-RedeemItems[2].toggle = RedeemQuackToggle
+Tabs.Redeem:AddButton({
+    Title = "Activate all", Description = "Включить все redeem тумблеры",
+    Callback = function()
+        for _, item in ipairs(RedeemItems) do
+            if redeemToggles[item] and not redeemToggles[item].Value then redeemToggles[item]:SetValue(true) end
+        end
+    end
+})
 
-RedeemLabubuToggle = TrackToggle(Tabs.Redeem:AddToggle("RedeemLabubuToggle", {
-    Title = "Redeem labubu", Description = 'Получить "labubu"', Default = true,
-    Callback = function(v) if v then ApplyRedeem("labubu") end end
-}))
-RedeemItems[3].toggle = RedeemLabubuToggle
+for _, item in ipairs(RedeemItems) do
+    redeemToggles[item] = Tabs.Redeem:AddToggle("Redeem_" .. item, {
+        Title = "Redeem " .. item,
+        Description = 'Получить "' .. item .. '"',
+        Default = true,
+        Callback = function(v)
+            if v then
+                if item == "boombox" then ActivateBoombox() else ApplyRedeem(item) end
+            else
+                if item == "boombox" then DeactivateBoombox() end
+            end
+        end
+    })
+end
 
-RedeemSignToggle = TrackToggle(Tabs.Redeem:AddToggle("RedeemSignToggle", {
-    Title = "Redeem sign", Description = 'Получить "sign"', Default = true,
-    Callback = function(v) if v then ApplyRedeem("sign") end end
-}))
-RedeemItems[4].toggle = RedeemSignToggle
-
-RedeemBcjdoansToggle = TrackToggle(Tabs.Redeem:AddToggle("RedeemBcjdoansToggle", {
-    Title = "Redeem bcjdoans", Description = 'Получить "bcjdoans"', Default = true,
-    Callback = function(v) if v then ApplyRedeem("bcjdoans") end end
-}))
-RedeemItems[5].toggle = RedeemBcjdoansToggle
-
-RedeemRespawnHook = TrackHook(LP.CharacterAdded:Connect(function()
+LP.CharacterAdded:Connect(function()
     task.wait(0.5)
-    for _, entry in ipairs(RedeemItems) do
-        if entry.toggle and entry.toggle.Value then
-            if entry.item == "boombox" then
-                if BoomboxBackpackConn then
-                    BoomboxBackpackConn:Disconnect()
-                    BoomboxBackpackConn = nil
-                end
+    for _, item in ipairs(RedeemItems) do
+        if redeemToggles[item] and redeemToggles[item].Value then
+            if item == "boombox" then
+                if BoomboxBackpackConn then BoomboxBackpackConn:Disconnect() BoomboxBackpackConn = nil end
                 ActivateBoombox()
             else
-                ApplyRedeem(entry.item)
+                ApplyRedeem(item)
             end
         end
     end
-end))
+end)
 
 BuildToolsTab()
 
-if Options.AutoPickupUse and Options.AutoPickupUse.Value then
-    StartAutoPickup()
+Tabs.Binds:AddToggle("ScriptNotify", {Title = "Notify ragdoll", Description = "Показывать уведомление при нажатии клавиши", Default = Settings.DefaultToggles.NotifyRagdoll})
+Tabs.Binds:AddToggle("RemoteNotify", {Title = "Notify ragdoll remote", Description = "Показывать уведомление при нажатии клавиши", Default = Settings.DefaultToggles.NotifyRemote})
+Tabs.Binds:AddToggle("FallNotify", {Title = "Notify ragdoll fall", Description = "Показывать уведомление при нажатии клавиши", Default = Settings.DefaultToggles.NotifyFall})
+Tabs.Binds:AddToggle("DelayNotify", {Title = "Notify ragdoll delay", Description = "Показывать уведомление при нажатии клавиши", Default = Settings.DefaultToggles.NotifyDelay})
+Tabs.Binds:AddToggle("PhysicsNotify", {Title = "Notify physics", Description = "Показывать уведомление при нажатии клавиши", Default = Settings.DefaultToggles.NotifyPhysics})
+
+for _, def in ipairs(ragdollDefs) do
+    local toggle = ragdollToggles[def.key]
+    local notifyKey = def.notify
+    Tabs.Binds:AddKeybind("Bind_" .. def.key, {
+        Title = def.title .. " bind",
+        Mode = "Toggle",
+        Default = Settings.DefaultBinds[def.bind],
+        Callback = function()
+            toggle:SetValue(not toggle.Value)
+            if Options[notifyKey] and Options[notifyKey].Value then
+                Fluent:Notify({Title = def.notifyTitle, Content = toggle.Value and "Включено" or "Выключено", Duration = 3})
+            end
+        end
+    })
 end
 
-Tabs.Binds:AddToggle("ScriptNotify", {Title = "Notify ragdoll", Description = "Показывать уведомление при нажатии клавиши", Default = Settings.DefaultToggles.NotifyRagdoll})
-local ScriptBind = Tabs.Binds:AddKeybind("ScriptBind", {
-    Title = "Ragdoll script bind", Mode = "Toggle", Default = Settings.DefaultBinds.RagdollScript,
-    Callback = function()
-        RagdollToggle:SetValue(not RagdollToggle.Value)
-        if Options.ScriptNotify and Options.ScriptNotify.Value then
-            Fluent:Notify({Title = "Ragdoll script", Content = RagdollToggle.Value and "Включено" or "Выключено", Duration = 3})
-        end
-    end
-})
-
-Tabs.Binds:AddToggle("RemoteNotify", {Title = "Notify ragdoll remote", Description = "Показывать уведомление при нажатии клавиши", Default = Settings.DefaultToggles.NotifyRemote})
-local RemoteBind = Tabs.Binds:AddKeybind("RemoteBind", {
-    Title = "Ragdoll remote bind", Mode = "Toggle", Default = Settings.DefaultBinds.RagdollRemote,
-    Callback = function()
-        RagdollRemote:SetValue(not RagdollRemote.Value)
-        if Options.RemoteNotify and Options.RemoteNotify.Value then
-            Fluent:Notify({Title = "Ragdoll remote", Content = RagdollRemote.Value and "Включено" or "Выключено", Duration = 3})
-        end
-    end
-})
-
-Tabs.Binds:AddToggle("FallNotify", {Title = "Notify ragdoll fall", Description = "Показывать уведомление при нажатии клавиши", Default = Settings.DefaultToggles.NotifyFall})
-local FallBind = Tabs.Binds:AddKeybind("FallBind", {
-    Title = "Ragdoll fall bind", Mode = "Toggle", Default = Settings.DefaultBinds.RagdollFall,
-    Callback = function()
-        RagdollFall:SetValue(not RagdollFall.Value)
-        if Options.FallNotify and Options.FallNotify.Value then
-            Fluent:Notify({Title = "Ragdoll fall", Content = RagdollFall.Value and "Включено" or "Выключено", Duration = 3})
-        end
-    end
-})
-
-Tabs.Binds:AddToggle("DelayNotify", {Title = "Notify ragdoll delay", Description = "Показывать уведомление при нажатии клавиши", Default = Settings.DefaultToggles.NotifyDelay})
-local DelayBind = Tabs.Binds:AddKeybind("DelayBind", {
-    Title = "Ragdoll delay bind", Mode = "Toggle", Default = Settings.DefaultBinds.RagdollDelay,
-    Callback = function()
-        RagdollDelay:SetValue(not RagdollDelay.Value)
-        if Options.DelayNotify and Options.DelayNotify.Value then
-            Fluent:Notify({Title = "Ragdoll delay", Content = RagdollDelay.Value and "Включено" or "Выключено", Duration = 3})
-        end
-    end
-})
-
-Tabs.Binds:AddToggle("PhysicsNotify", {Title = "Notify physics", Description = "Показывать уведомление при нажатии клавиши", Default = Settings.DefaultToggles.NotifyPhysics})
 local PhysicsBind = Tabs.Binds:AddKeybind("PhysicsBind", {
     Title = "Physics bind", Mode = "Toggle", Default = Settings.DefaultBinds.Physics,
     Callback = function()
@@ -1541,21 +1158,19 @@ local PhysicsBind = Tabs.Binds:AddKeybind("PhysicsBind", {
 Tabs.Binds:AddButton({
     Title = "Очистить все бинды", Description = "Сбросить все привязки клавиш на None",
     Callback = function()
-        ScriptBind:SetValue("None", "Toggle")
-        RemoteBind:SetValue("None", "Toggle")
-        FallBind:SetValue("None", "Toggle")
-        DelayBind:SetValue("None", "Toggle")
+        for _, def in ipairs(ragdollDefs) do
+            local bind = Options["Bind_" .. def.key]
+            if bind then bind:SetValue("None", "Toggle") end
+        end
         PhysicsBind:SetValue("None", "Toggle")
     end
 })
 
-ApplyRagdollToggle(Options.RagdollToggle.Value)
-ApplyRagdollRemote(Options.RagdollRemote.Value)
-ApplyRagdollFall(Options.RagdollFall.Value)
-ApplyRagdollDelay(Options.RagdollDelay.Value)
+ApplyRagdollToggle(ragdollToggles.RagdollToggle.Value)
+ApplyRagdollRemote(ragdollToggles.RagdollRemote.Value)
+ApplyRagdollFall(ragdollToggles.RagdollFall.Value)
+ApplyRagdollDelay(ragdollToggles.RagdollDelay.Value)
 ApplyDevConsoleUnblock(Options.DevConsoleToggle.Value)
 ApplyToolToggleLimitDisable(Options.ToolToggleLimitToggle.Value)
 
-Window.Root.Destroying:Connect(function()
-    task.spawn(DisableAll)
-end)
+Window.Root.Destroying:Connect(function() task.spawn(DisableAll) end)
