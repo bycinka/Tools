@@ -741,7 +741,7 @@ Tabs.Heads:AddButton({
 })
 
 _Headless = Tabs.Heads:AddToggle("Headless", {
-    Title = "Headless", Default = false,
+    Title = "Headless", Default = true,
     Callback = function(v)
         if v then
             _IsHeadless = true
