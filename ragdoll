@@ -1207,4 +1207,81 @@ ApplyBuddyMode(Options.BuddyMode.Value)
 ApplyDevConsoleUnblock(Options.DevConsoleToggle.Value)
 ApplyToolToggleLimitDisable(Options.ToolToggleLimitToggle.Value)
 
+-- === ЧАТ КОМАНДА ;anti (переключение Ragdoll script) ===
+local function CheckCommand(text)
+    if type(text) ~= "string" then return false end
+    local lower = string.lower(text)
+    return lower == ";anti" or lower == ";antiragdoll"
+end
+
+local function ToggleAntiRagdoll()
+    local toggle = Options.RagdollToggle
+    if toggle then
+        toggle:SetValue(not toggle.Value)
+    end
+end
+
+LP.Chatted:Connect(function(message)
+    if CheckCommand(message) then
+        ToggleAntiRagdoll()
+    end
+end)
+
+local TextChatService = game:GetService("TextChatService")
+if TextChatService.ChatVersion == Enum.ChatVersion.TextChatService then
+    local channels = TextChatService:FindFirstChild("TextChannels")
+    if channels then
+        for _, channel in ipairs(channels:GetChildren()) do
+            if channel:IsA("TextChannel") and hookfunction then
+                local oldSend = channel.SendAsync
+                hookfunction(channel.SendAsync, function(self, text, ...)
+                    if CheckCommand(text) then
+                        ToggleAntiRagdoll()
+                        return
+                    end
+                    return oldSend(self, text, ...)
+                end)
+            end
+        end
+    end
+end
+
+local chatEvents = RS:FindFirstChild("DefaultChatSystemChatEvents")
+if chatEvents then
+    local sayRequest = chatEvents:FindFirstChild("SayMessageRequest")
+    if sayRequest and hookfunction then
+        local oldFire = sayRequest.FireServer
+        hookfunction(sayRequest.FireServer, function(self, message, ...)
+            if CheckCommand(message) then
+                ToggleAntiRagdoll()
+                return
+            end
+            return oldFire(self, message, ...)
+        end)
+    end
+end
+
+pcall(function()
+    local chatGui = LP.PlayerGui:WaitForChild("Chat", 3)
+    if chatGui then
+        local chatBar = chatGui:FindFirstChild("ChatBar")
+        if chatBar then
+            local textBox = chatBar:FindFirstChild("TextBox")
+            if textBox then
+                textBox.FocusLost:Connect(function(enterPressed)
+                    if not enterPressed then return end
+                    local bar = chatGui.Frame and chatGui.Frame.ChatBarParentFrame and chatGui.Frame.ChatBarParentFrame.Frame and chatGui.Frame.ChatBarParentFrame.Frame.BoxFrame and chatGui.Frame.ChatBarParentFrame.Frame.BoxFrame.Frame.ChatBar
+                    if bar then
+                        local text = bar.Text
+                        if CheckCommand(text) then
+                            ToggleAntiRagdoll()
+                            bar.Text = ""
+                        end
+                    end
+                end)
+            end
+        end
+    end
+end)
+
 Window.Root.Destroying:Connect(function() task.spawn(DisableAll) end)
